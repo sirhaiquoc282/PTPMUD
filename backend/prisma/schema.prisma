@@ -1,0 +1,166 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  role         String    @default("User")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  employee     Employee?
+
+  @@map("users")
+}
+
+model Branch {
+  id        String     @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  location  String
+  rooms     Room[]
+  employees Employee[]
+  services  Service[]
+
+  @@map("branches")
+}
+
+model Employee {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  firstName String   @map("first_name")
+  lastName  String   @map("last_name")
+  branchId  String   @map("branch_id") @db.ObjectId
+  hireDate  DateTime @map("hire_date")
+  position  String
+  userId    String?  @unique @map("user_id") @db.ObjectId
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("employees")
+}
+
+model Guest {
+  id           String       @id @default(auto()) @map("_id") @db.ObjectId
+  firstName    String       @map("first_name")
+  lastName     String       @map("last_name")
+  gender       Int          // 0: Male, 1: Female
+  idProofType  Int          @map("id_proof_type") // 0: Passport, 1: DriverLicense, 2: NationalId
+  idProofNumber String      @map("id_proof_number")
+  email        String?
+  phone        String?
+  address      String?
+  guestType    String?      @default("Regular") @map("guest_type") // Regular, VIP
+  loyaltyPoints Int        @default(0) @map("loyalty_points")
+  reservations Reservation[]
+
+  @@map("guests")
+}
+
+model RoomType {
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  basePrice Float     @map("base_price")
+  capacity  Int
+  rooms     Room[]
+
+  @@map("room_types")
+}
+
+model Room {
+  id           String            @id @default(auto()) @map("_id") @db.ObjectId
+  branchId     String            @map("branch_id") @db.ObjectId
+  roomTypeId   String            @map("room_type_id") @db.ObjectId
+  roomNumber   String            @map("room_number")
+  status       Int               // 0: Available, 1: Occupied, 2: UnderMaintenance, 3: Cleaning
+  floor        Int
+  branch       Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  roomType     RoomType          @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  reservationRooms ReservationRoom[]
+
+  @@map("rooms")
+}
+
+model Service {
+  id          String              @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  description String
+  price       Float
+  branchId    String               @map("branch_id") @db.ObjectId
+  branch      Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  reservationServices ReservationService[]
+
+  @@map("services")
+}
+
+model Reservation {
+  id                String              @id @default(auto()) @map("_id") @db.ObjectId
+  bookingCode       String              @unique @map("booking_code") // Mã đặt phòng
+  guestId           String              @map("guest_id") @db.ObjectId
+  checkInDate       DateTime            @map("check_in_date")
+  checkOutDate      DateTime            @map("check_out_date")
+  reservationDate   DateTime            @default(now()) @map("reservation_date")
+  status            String              @default("Pending") // Pending, Reserved, CheckedIn, CheckedOut, Cancelled, Completed
+  totalCost         Float               @map("total_cost")
+  deposit           Float?              @default(0) // Tiền đặt cọc
+  actualCheckIn     DateTime?           @map("actual_check_in") // Thời gian check-in thực tế
+  actualCheckOut    DateTime?           @map("actual_check_out") // Thời gian check-out thực tế
+  paymentMethod     String?             @map("payment_method") // Cash, Card, Transfer, EWallet
+  paymentStatus     String?             @default("Unpaid") @map("payment_status") // Unpaid, Partial, Paid
+  notes             String?             // Ghi chú
+  guest             Guest                @relation(fields: [guestId], references: [id], onDelete: Restrict)
+  reservationRooms  ReservationRoom[]
+  reservationServices ReservationService[]
+  invoices          Invoice[]
+
+  @@map("reservations")
+}
+
+model ReservationRoom {
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  reservationId String      @map("reservation_id") @db.ObjectId
+  roomId        String      @map("room_id") @db.ObjectId
+  pricePerNight Float       @map("price_per_night")
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  room          Room        @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  @@map("reservation_rooms")
+}
+
+model ReservationService {
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  reservationId String      @map("reservation_id") @db.ObjectId
+  serviceId     String      @map("service_id") @db.ObjectId
+  quantity      Int
+  unitPrice     Float       @map("unit_price")
+  status        String?     @default("Active") // Active, Cancelled
+  requestedAt   DateTime?   @default(now()) @map("requested_at")
+  reservation   Reservation  @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  service       Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@map("reservation_services")
+}
+
+model Invoice {
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  reservationId String      @map("reservation_id") @db.ObjectId
+  invoiceNumber String      @unique @map("invoice_number")
+  subtotal      Float
+  tax           Float       @default(0)
+  discount      Float       @default(0)
+  total         Float
+  paymentMethod String      @map("payment_method")
+  paymentStatus String      @map("payment_status") // Unpaid, Partial, Paid
+  paidAmount    Float       @default(0) @map("paid_amount")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@map("invoices")
+}
+

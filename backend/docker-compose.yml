@@ -1,0 +1,57 @@
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: hotel_management_mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    command: mongod --replSet rs0 --bind_ip_all
+    volumes:
+      - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+    networks:
+      - hotel_network
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --eval 'db.adminCommand(\"ping\")' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  mongo-setup:
+    image: mongo:7.0
+    container_name: hotel_management_mongo_setup
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: >
+      bash -c "
+      sleep 10 &&
+      mongosh --host mongodb:27017 --eval '
+        try {
+          var status = rs.status();
+          print(\"Replica set already initialized\");
+        } catch (e) {
+          print(\"Initializing replica set...\");
+          rs.initiate({
+            _id: \"rs0\",
+            members: [{ _id: 0, host: \"mongodb:27017\" }]
+          });
+          print(\"Replica set initialized\");
+        }
+      '
+      "
+    networks:
+      - hotel_network
+
+volumes:
+  mongodb_data:
+    driver: local
+  mongodb_config:
+    driver: local
+
+networks:
+  hotel_network:
+    driver: bridge
+
