@@ -20,9 +20,7 @@ interface ReservationsTableProps {
 
 const statusStyles: Record<string, { color: string; bg: string }> = {
   'Pending': { color: 'text-yellow-600', bg: 'border-yellow-600/20' },
-  'Confirmed': { color: 'text-blue-600', bg: 'border-blue-600/20' },
   'Cancelled': { color: 'text-red-600', bg: 'border-red-600/20' },
-  'Completed': { color: 'text-gray-600', bg: 'border-gray-600/20' },
 };
 
 export const ReservationsTable = ({ reservations, onReservationClick }: ReservationsTableProps) => {
@@ -56,9 +54,18 @@ export const ReservationsTable = ({ reservations, onReservationClick }: Reservat
               onClick={() => onReservationClick?.(reservation)}
             >
               <TableCell>
-                <div className="flex items-center gap-2">
-                  <User2 className="h-4 w-4 text-muted-foreground" />
-                  <span className="font-medium">Guest #{reservation.guestId}</span>
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <User2 className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-medium">
+                      {reservation.guestName || `Guest #${reservation.guestId}`}
+                    </span>
+                  </div>
+                  {reservation.guestPhone && (
+                    <span className="text-xs text-muted-foreground ml-6">
+                      {reservation.guestPhone}
+                    </span>
+                  )}
                 </div>
               </TableCell>
               <TableCell>

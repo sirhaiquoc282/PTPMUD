@@ -51,9 +51,13 @@ const Reservations = () => {
   }, [currentPage, pageSize]);
 
   const filteredReservations = reservations.filter(reservation => {
+    const searchLower = searchQuery.toLowerCase();
     const matchesSearch = searchQuery === "" || 
       reservation.guestId.toString().includes(searchQuery) ||
-      reservation.id.toString().includes(searchQuery);
+      reservation.id.toString().includes(searchQuery) ||
+      reservation.bookingCode?.toLowerCase().includes(searchLower) ||
+      reservation.guestName?.toLowerCase().includes(searchLower) ||
+      reservation.guestPhone?.includes(searchQuery);
 
     const matchesStatus = statusFilter === "all" || reservation.status === statusFilter;
 
@@ -92,7 +96,7 @@ const Reservations = () => {
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search reservations..."
+            placeholder="Search by booking code, guest name, phone..."
             className="pl-8"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -111,9 +115,7 @@ const Reservations = () => {
           <SelectContent>
             <SelectItem value="all">All Statuses</SelectItem>
             <SelectItem value="Pending">Pending</SelectItem>
-            <SelectItem value="Confirmed">Confirmed</SelectItem>
             <SelectItem value="Cancelled">Cancelled</SelectItem>
-            <SelectItem value="Completed">Completed</SelectItem>
           </SelectContent>
         </Select>
       </div>

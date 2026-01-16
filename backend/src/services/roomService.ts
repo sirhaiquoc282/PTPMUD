@@ -176,10 +176,15 @@ export class RoomService {
 
         // Check if reservation overlaps with requested dates
         // Overlap exists if: resCheckIn < checkOut && resCheckOut > checkIn
+        // Exclude reservations that are already finished (CheckedOut, Cancelled)
+        const isFinished = 
+          reservation.status === 'CheckedOut' ||
+          reservation.status === 'Cancelled';
+
         const overlaps =
           resCheckIn < checkOut &&
           resCheckOut > checkIn &&
-          reservation.status !== 'Cancelled';
+          !isFinished;
 
         return overlaps;
       });

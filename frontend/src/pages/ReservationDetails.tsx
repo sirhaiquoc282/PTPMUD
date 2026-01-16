@@ -31,9 +31,7 @@ const statusStyles: Record<string, { color: string; bg: string }> = {
   'Reserved': { color: 'text-blue-600', bg: 'border-blue-600/20' },
   'CheckedIn': { color: 'text-green-600', bg: 'border-green-600/20' },
   'CheckedOut': { color: 'text-purple-600', bg: 'border-purple-600/20' },
-  'Confirmed': { color: 'text-green-600', bg: 'border-green-600/20' },
   'Cancelled': { color: 'text-red-600', bg: 'border-red-600/20' },
-  'Completed': { color: 'text-gray-600', bg: 'border-gray-600/20' },
 };
 
 const ReservationDetails = () => {
@@ -54,14 +52,12 @@ const ReservationDetails = () => {
   const [paymentMethod, setPaymentMethod] = useState("");
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
-  const reservationStatuses: Array<'Pending' | 'Reserved' | 'CheckedIn' | 'CheckedOut' | 'Confirmed' | 'Cancelled' | 'Completed'> = [
+  const reservationStatuses: Array<'Pending' | 'Reserved' | 'CheckedIn' | 'CheckedOut' | 'Cancelled'> = [
     'Pending',
     'Reserved',
     'CheckedIn',
     'CheckedOut',
-    'Confirmed',
-    'Cancelled',
-    'Completed'
+    'Cancelled'
   ];
 
   useEffect(() => {
@@ -263,10 +259,19 @@ const ReservationDetails = () => {
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
-              <h3 className="text-sm font-medium text-muted-foreground">Guest ID</h3>
-              <div className="flex items-center gap-2">
-                <User2 className="h-4 w-4 text-muted-foreground" />
-                <span className="font-medium">#{reservation.guestId}</span>
+              <h3 className="text-sm font-medium text-muted-foreground">Guest</h3>
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <User2 className="h-4 w-4 text-muted-foreground" />
+                  <span className="font-medium">
+                    {reservation.guestName || `Guest #${reservation.guestId}`}
+                  </span>
+                </div>
+                {reservation.guestPhone && (
+                  <span className="text-sm text-muted-foreground ml-6">
+                    {reservation.guestPhone}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -303,9 +308,18 @@ const ReservationDetails = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {reservation.rooms.map((room, index) => (
                 <div key={index} className="border rounded-lg p-4">
-                  <div className="flex justify-between items-center">
-                    <span className="font-medium">Room #{room.roomId}</span>
-                    <span className="text-muted-foreground">{formatVNDShort(room.pricePerNight)}/night</span>
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <span className="font-medium">
+                        {room.roomNumber ? `Room ${room.roomNumber}` : `Room #${room.roomId.substring(0, 8)}`}
+                      </span>
+                      <span className="text-muted-foreground">{formatVNDShort(room.pricePerNight)}/night</span>
+                    </div>
+                    {room.branchName && (
+                      <div className="text-sm text-muted-foreground">
+                        Branch: {room.branchName}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -318,17 +332,21 @@ const ReservationDetails = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {reservation.services.map((service, index) => (
                   <div key={index} className="border rounded-lg p-4">
-                    <div className="flex justify-between items-center">
-                      <span className="font-medium">Service #{service.serviceId}</span>
-                      <span className="text-muted-foreground">
-                        {service.quantity} × {formatVNDShort(service.unitPrice)} = {formatVNDShort(service.quantity * service.unitPrice)}
-                      </span>
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center">
+                        <span className="font-medium">
+                          {service.serviceName || `Service #${service.serviceId.substring(0, 8)}`}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {service.quantity} × {formatVNDShort(service.unitPrice)} = {formatVNDShort(service.quantity * service.unitPrice)}
+                        </span>
+                      </div>
+                      {service.status && (
+                        <Badge variant={service.status === 'Active' ? 'default' : 'secondary'} className="mt-2">
+                          {service.status}
+                        </Badge>
+                      )}
                     </div>
-                    {service.status && (
-                      <Badge variant={service.status === 'Active' ? 'default' : 'secondary'} className="mt-2">
-                        {service.status}
-                      </Badge>
-                    )}
                   </div>
                 ))}
               </div>

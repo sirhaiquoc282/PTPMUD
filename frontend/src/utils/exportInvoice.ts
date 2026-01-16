@@ -4,12 +4,14 @@ import { formatVNDShort } from './formatCurrency';
 interface InvoiceData {
   bookingCode: string;
   guestName: string;
+  guestPhone?: string;
   checkInDate: string;
   checkOutDate: string;
   paymentMethod: string;
   rooms: Array<{
     roomNumber?: string;
     roomId?: string;
+    branchName?: string;
     pricePerNight: number;
   }>;
   services?: Array<{
@@ -50,6 +52,10 @@ export const exportInvoiceToPDF = (data: InvoiceData) => {
   doc.setFont('helvetica', 'normal');
   doc.text(`Tên: ${data.guestName}`, margin, yPos);
   yPos += 5;
+  if (data.guestPhone) {
+    doc.text(`Số điện thoại: ${data.guestPhone}`, margin, yPos);
+    yPos += 5;
+  }
   doc.text(`Phương thức thanh toán: ${data.paymentMethod}`, margin, yPos);
   yPos += 10;
 
@@ -64,9 +70,13 @@ export const exportInvoiceToPDF = (data: InvoiceData) => {
   );
 
   data.rooms.forEach((room) => {
-    const roomNumber = room.roomNumber || room.roomId || 'N/A';
+    const roomNumber = room.roomNumber || (room.roomId ? `#${room.roomId.substring(0, 8)}` : 'N/A');
     const roomTotal = room.pricePerNight * nights;
-    doc.text(`Phòng ${roomNumber} - ${nights} đêm: ${formatVNDShort(roomTotal)}`, margin + 5, yPos);
+    let roomText = `Phòng ${roomNumber} - ${nights} đêm: ${formatVNDShort(roomTotal)}`;
+    if (room.branchName) {
+      roomText = `Phòng ${roomNumber} (${room.branchName}) - ${nights} đêm: ${formatVNDShort(roomTotal)}`;
+    }
+    doc.text(roomText, margin + 5, yPos);
     yPos += 5;
   });
 
@@ -82,7 +92,7 @@ export const exportInvoiceToPDF = (data: InvoiceData) => {
     data.services
       .filter((s) => (s.status || 'Active') === 'Active')
       .forEach((service) => {
-        const serviceName = service.serviceName || `Service ${service.serviceId}`;
+        const serviceName = service.serviceName || (service.serviceId ? `Service #${service.serviceId.substring(0, 8)}` : 'N/A');
         const serviceTotal = service.unitPrice * service.quantity;
         doc.text(`${serviceName} x ${service.quantity}: ${formatVNDShort(serviceTotal)}`, margin + 5, yPos);
         yPos += 5;

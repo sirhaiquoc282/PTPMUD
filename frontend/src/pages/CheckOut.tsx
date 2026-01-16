@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Search, User, Calendar, BedDouble, CreditCard, Receipt, Download } from "lucide-react";
+import { Search, User, Calendar, BedDouble, CreditCard, Receipt, Download, RefreshCw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -20,6 +20,7 @@ const CheckOut = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [selectedReservation, setSelectedReservation] = useState<any | null>(null);
   const [showCheckOutDialog, setShowCheckOutDialog] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("");
@@ -30,23 +31,47 @@ const CheckOut = () => {
   const [showInvoice, setShowInvoice] = useState(false);
   const [reservationDetails, setReservationDetails] = useState<any | null>(null);
 
+  // Load all checked-in reservations that haven't been fully paid on mount
+  useEffect(() => {
+    loadReservations();
+  }, []);
+
+  const loadReservations = async () => {
+    try {
+      setIsLoading(true);
+      // Get all reservations with a large page size
+      const response = await reservationService.getAll(1, 1000);
+      // Filter for CheckedIn reservations that haven't been fully paid
+      const unpaidCheckedInReservations = (response.items || []).filter(
+        (r: any) => r.status === 'CheckedIn' && (r.paymentStatus !== 'Paid')
+      );
+      setSearchResults(unpaidCheckedInReservations);
+    } catch (error) {
+      console.error("Error loading reservations:", error);
+      toast.error("Failed to load list");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleSearch = async () => {
     if (!searchQuery.trim()) {
-      toast.error("Please enter booking code, guest name or phone number");
+      // If search is empty, reload all reservations
+      loadReservations();
       return;
     }
 
     try {
       setIsSearching(true);
       const response = await reservationService.search(searchQuery);
-      // Filter only CheckedIn reservations
-      const checkedInReservations = (response.items || []).filter(
-        (r: any) => r.status === 'CheckedIn'
+      // Filter only CheckedIn reservations that haven't been fully paid
+      const unpaidCheckedInReservations = (response.items || []).filter(
+        (r: any) => r.status === 'CheckedIn' && (r.paymentStatus !== 'Paid')
       );
-      setSearchResults(checkedInReservations);
+      setSearchResults(unpaidCheckedInReservations);
       
-      if (checkedInReservations.length === 0) {
-        toast.info("No checked-in reservations found");
+      if (unpaidCheckedInReservations.length === 0) {
+        toast.info("No reservations found");
       }
     } catch (error) {
       console.error("Error searching:", error);
@@ -58,7 +83,7 @@ const CheckOut = () => {
 
   const handleSelectReservation = async (reservation: any) => {
     if (reservation.status !== 'CheckedIn') {
-      toast.warning("Can only check-out reservations with CheckedIn status");
+      toast.warning("Can only checkout checked-in reservations");
       return;
     }
     try {
@@ -143,7 +168,7 @@ const CheckOut = () => {
       setShowCheckOutDialog(false);
       setShowInvoice(true);
       toast.success("Check-out successful!");
-      handleSearch(); // Refresh results
+      loadReservations(); // Refresh results
     } catch (error: any) {
       console.error("Error checking out:", error);
       toast.error(error.response?.data?.message || "Failed to check-out");
@@ -157,6 +182,7 @@ const CheckOut = () => {
       exportInvoiceToPDF({
         bookingCode: checkOutResult.bookingCode,
         guestName: checkOutResult.guestName || 'N/A',
+        guestPhone: checkOutResult.guestPhone,
         checkInDate: checkOutResult.checkInDate,
         checkOutDate: checkOutResult.checkOutDate,
         paymentMethod: checkOutResult.paymentMethod || 'N/A',
@@ -180,21 +206,29 @@ const CheckOut = () => {
       <div>
         <h1 className="text-3xl font-bold">Check-out</h1>
         <p className="text-muted-foreground mt-2">
-          Find and process check-out for guests
+          List of checked-in guests with incomplete payment
         </p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Search Booking</CardTitle>
-          <CardDescription>
-            Search for checked-in reservations only
-          </CardDescription>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>Checked-in Guests</CardTitle>
+              <CardDescription>
+                Search by booking code, guest name or phone number (optional)
+              </CardDescription>
+            </div>
+            <Button variant="outline" onClick={loadReservations} disabled={isLoading}>
+              <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           <div className="flex gap-2">
             <Input
-              placeholder="Enter booking code, name or phone..."
+              placeholder="Search by booking code, guest name or phone number..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
@@ -207,10 +241,16 @@ const CheckOut = () => {
         </CardContent>
       </Card>
 
-      {searchResults.length > 0 && (
+      {isLoading ? (
+        <Card>
+          <CardContent className="p-6 text-center">
+            <p className="text-muted-foreground">Loading list...</p>
+          </CardContent>
+        </Card>
+      ) : searchResults.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle>Search Results ({searchResults.length})</CardTitle>
+            <CardTitle>Guest List ({searchResults.length})</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
@@ -226,6 +266,12 @@ const CheckOut = () => {
                         <div className="flex items-center gap-2">
                           <Badge variant="outline">{reservation.bookingCode}</Badge>
                           <Badge variant="default">{reservation.status}</Badge>
+                          {reservation.paymentStatus && (
+                            <Badge variant={reservation.paymentStatus === 'Paid' ? 'default' : 'secondary'}>
+                              {reservation.paymentStatus === 'Paid' ? 'Paid' : 
+                               reservation.paymentStatus === 'Partial' ? 'Partially Paid' : 'Unpaid'}
+                            </Badge>
+                          )}
                         </div>
                         <div className="flex items-center gap-2 text-sm">
                           <User className="h-4 w-4 text-muted-foreground" />
@@ -259,6 +305,12 @@ const CheckOut = () => {
                 </Card>
               ))}
             </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardContent className="p-6 text-center">
+            <p className="text-muted-foreground">No guests need checkout</p>
           </CardContent>
         </Card>
       )}
@@ -453,11 +505,14 @@ const CheckOut = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label className="text-sm font-medium">Guest</Label>
-                  <p>{checkOutResult.guestName || "N/A"}</p>
+                  <p className="font-medium">{checkOutResult.guestName || "N/A"}</p>
+                  {checkOutResult.guestPhone && (
+                    <p className="text-sm text-muted-foreground">{checkOutResult.guestPhone}</p>
+                  )}
                 </div>
                 <div>
                   <Label className="text-sm font-medium">Payment Method</Label>
-                  <p>{checkOutResult.paymentMethod}</p>
+                  <p>{checkOutResult.paymentMethod || "N/A"}</p>
                 </div>
               </div>
 
@@ -469,9 +524,15 @@ const CheckOut = () => {
                   {checkOutResult.rooms?.map((room: any, index: number) => {
                     const nights = calculateNights(checkOutResult.checkInDate, checkOutResult.checkOutDate);
                     const roomTotal = room.pricePerNight * nights;
+                    const roomDisplay = room.roomNumber || (room.roomId ? `#${room.roomId.substring(0, 8)}` : 'N/A');
                     return (
                       <div key={index} className="flex justify-between text-sm">
-                        <span>Room {room.roomNumber || room.roomId} - {nights} nights</span>
+                        <div>
+                          <span>Room {roomDisplay} - {nights} nights</span>
+                          {room.branchName && (
+                            <span className="text-muted-foreground ml-2">({room.branchName})</span>
+                          )}
+                        </div>
                         <span>{formatVNDShort(roomTotal)}</span>
                       </div>
                     );
@@ -485,12 +546,15 @@ const CheckOut = () => {
                   <div className="space-y-2">
                     {checkOutResult.services
                       .filter((s: any) => (s.status || 'Active') === 'Active')
-                      .map((service: any, index: number) => (
-                        <div key={index} className="flex justify-between text-sm">
-                          <span>{service.serviceName || `Service ${service.serviceId}`} x {service.quantity}</span>
-                          <span>{formatVNDShort(service.unitPrice * service.quantity)}</span>
-                        </div>
-                      ))}
+                      .map((service: any, index: number) => {
+                        const serviceName = service.serviceName || (service.serviceId ? `Service #${service.serviceId.substring(0, 8)}` : 'N/A');
+                        return (
+                          <div key={index} className="flex justify-between text-sm">
+                            <span>{serviceName} x {service.quantity}</span>
+                            <span>{formatVNDShort(service.unitPrice * service.quantity)}</span>
+                          </div>
+                        );
+                      })}
                   </div>
                 </div>
               )}

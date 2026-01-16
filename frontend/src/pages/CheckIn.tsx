@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Search, User, Calendar, BedDouble, CreditCard } from "lucide-react";
+import { Search, User, Calendar, BedDouble, CreditCard, RefreshCw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -18,24 +18,53 @@ const CheckIn = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [selectedReservation, setSelectedReservation] = useState<any | null>(null);
   const [showCheckInDialog, setShowCheckInDialog] = useState(false);
   const [deposit, setDeposit] = useState("");
   const [notes, setNotes] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
 
+  // Load all successful reservations on mount
+  useEffect(() => {
+    loadReservations();
+  }, []);
+
+  const loadReservations = async () => {
+    try {
+      setIsLoading(true);
+      // Get all reservations with a large page size
+      const response = await reservationService.getAll(1, 1000);
+      // Filter for successful reservations (Reserved or Pending status)
+      const successfulReservations = (response.items || []).filter(
+        (r: any) => r.status === 'Reserved' || r.status === 'Pending'
+      );
+      setSearchResults(successfulReservations);
+    } catch (error) {
+      console.error("Error loading reservations:", error);
+      toast.error("Failed to load reservations");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleSearch = async () => {
     if (!searchQuery.trim()) {
-      toast.error("Please enter booking code, guest name or phone number");
+      // If search is empty, reload all reservations
+      loadReservations();
       return;
     }
 
     try {
       setIsSearching(true);
       const response = await reservationService.search(searchQuery);
-      setSearchResults(response.items || []);
+      // Filter for successful reservations only
+      const successfulReservations = (response.items || []).filter(
+        (r: any) => r.status === 'Reserved' || r.status === 'Pending'
+      );
+      setSearchResults(successfulReservations);
       
-      if (response.items.length === 0) {
+      if (successfulReservations.length === 0) {
         toast.info("No results found");
       }
     } catch (error) {
@@ -61,17 +90,27 @@ const CheckIn = () => {
 
     try {
       setIsProcessing(true);
-      await reservationService.checkIn(selectedReservation.id, {
+      const result = await reservationService.checkIn(selectedReservation.id, {
         deposit: parseFloat(deposit) || 0,
         notes: notes.trim() || undefined,
       });
       
-      toast.success(`Check-in successful! Booking code: ${selectedReservation.bookingCode}`);
+      // Check payment status after check-in
+      const updatedReservation = await reservationService.getById(selectedReservation.id);
+      const paymentStatus = updatedReservation.paymentStatus || 'Unpaid';
+      
+      if (paymentStatus === 'Paid') {
+        toast.success(`Check-in successful! Booking code: ${selectedReservation.bookingCode}. Payment already completed, no checkout needed.`);
+      } else {
+        toast.success(`Check-in successful! Booking code: ${selectedReservation.bookingCode}`);
+      }
+      
       setShowCheckInDialog(false);
       setSelectedReservation(null);
       setDeposit("");
       setNotes("");
-      handleSearch(); // Refresh results
+      // Refresh the list
+      loadReservations();
     } catch (error: any) {
       console.error("Error checking in:", error);
       toast.error(error.response?.data?.message || "Failed to check-in");
@@ -85,21 +124,29 @@ const CheckIn = () => {
       <div>
         <h1 className="text-3xl font-bold">Check-in</h1>
         <p className="text-muted-foreground mt-2">
-          Find and process check-in for guests
+          List of successful reservations
         </p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Search Booking</CardTitle>
-          <CardDescription>
-            Search by booking code, guest name or phone number
-          </CardDescription>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>Successful Reservations</CardTitle>
+              <CardDescription>
+                Search by booking code, guest name or phone number (optional)
+              </CardDescription>
+            </div>
+            <Button variant="outline" onClick={loadReservations} disabled={isLoading}>
+              <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           <div className="flex gap-2">
             <Input
-              placeholder="Enter booking code, name or phone..."
+              placeholder="Search by booking code, guest name or phone number..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
@@ -112,10 +159,16 @@ const CheckIn = () => {
         </CardContent>
       </Card>
 
-      {searchResults.length > 0 && (
+      {isLoading ? (
+        <Card>
+          <CardContent className="p-6 text-center">
+            <p className="text-muted-foreground">Loading list...</p>
+          </CardContent>
+        </Card>
+      ) : searchResults.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle>Search Results ({searchResults.length})</CardTitle>
+            <CardTitle>Reservations ({searchResults.length})</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
@@ -164,16 +217,20 @@ const CheckIn = () => {
                           <span>{formatVNDShort(reservation.totalCost)}</span>
                         </div>
                       </div>
-                      {(reservation.status === 'Reserved' || reservation.status === 'Pending') && (
-                        <Button variant="default">
-                          Check-in
-                        </Button>
-                      )}
+                      <Button variant="default">
+                        Check-in
+                      </Button>
                     </div>
                   </CardContent>
                 </Card>
               ))}
             </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardContent className="p-6 text-center">
+            <p className="text-muted-foreground">No reservations available for check-in</p>
           </CardContent>
         </Card>
       )}

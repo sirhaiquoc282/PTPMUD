@@ -187,7 +187,7 @@ const GuestDetails = () => {
                             <div className="space-y-1">
                               <div className="flex items-center gap-2">
                                 <Badge variant="outline">{reservation.bookingCode}</Badge>
-                                <Badge variant={reservation.status === 'Completed' ? 'default' : 'secondary'}>
+                                <Badge variant={reservation.status === 'CheckedOut' ? 'default' : 'secondary'}>
                                   {reservation.status}
                                 </Badge>
                               </div>

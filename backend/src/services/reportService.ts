@@ -12,7 +12,7 @@ export class ReportService {
           lte: endDate,
         },
         status: {
-          in: ['CheckedOut', 'Completed'],
+          in: ['CheckedOut'],
         },
       },
       include: {
@@ -148,7 +148,7 @@ export class ReportService {
           in: ['Unpaid', 'Partial'],
         },
         status: {
-          in: ['CheckedOut', 'Completed'],
+          in: ['CheckedOut'],
         },
       },
       include: {

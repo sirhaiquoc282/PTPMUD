@@ -106,7 +106,7 @@ model Reservation {
   checkInDate       DateTime            @map("check_in_date")
   checkOutDate      DateTime            @map("check_out_date")
   reservationDate   DateTime            @default(now()) @map("reservation_date")
-  status            String              @default("Pending") // Pending, Reserved, CheckedIn, CheckedOut, Cancelled, Completed
+  status            String              @default("Pending") // Pending, Reserved, CheckedIn, CheckedOut, Cancelled
   totalCost         Float               @map("total_cost")
   deposit           Float?              @default(0) // Tiền đặt cọc
   actualCheckIn     DateTime?           @map("actual_check_in") // Thời gian check-in thực tế

@@ -32,18 +32,24 @@ export class ReservationService {
         id: reservation.id,
         bookingCode: reservation.bookingCode,
         guestId: reservation.guestId,
+        guestName: `${reservation.guest.firstName} ${reservation.guest.lastName}`,
+        guestPhone: reservation.guest.phone,
         checkInDate: reservation.checkInDate.toISOString().split('T')[0],
         checkOutDate: reservation.checkOutDate.toISOString().split('T')[0],
         reservationDate: reservation.reservationDate.toISOString(),
         status: reservation.status,
         totalCost: reservation.totalCost,
         deposit: reservation.deposit || 0,
+        paymentStatus: reservation.paymentStatus || 'Unpaid',
+        paymentMethod: reservation.paymentMethod,
         rooms: reservation.reservationRooms.map((rr) => ({
           roomId: rr.roomId,
+          roomNumber: rr.room?.roomNumber || '',
           pricePerNight: rr.pricePerNight,
         })),
         services: reservation.reservationServices.map((rs) => ({
           serviceId: rs.serviceId,
+          serviceName: rs.service?.name || '',
           quantity: rs.quantity,
           unitPrice: rs.unitPrice,
           status: rs.status || 'Active',
@@ -65,7 +71,11 @@ export class ReservationService {
         guest: true,
         reservationRooms: {
           include: {
-            room: true,
+            room: {
+              include: {
+                branch: true,
+              },
+            },
           },
         },
         reservationServices: {
@@ -81,6 +91,8 @@ export class ReservationService {
     return {
       id: reservation.id,
       guestId: reservation.guestId,
+      guestName: `${reservation.guest.firstName} ${reservation.guest.lastName}`,
+      guestPhone: reservation.guest.phone,
       checkInDate: reservation.checkInDate.toISOString().split('T')[0],
       checkOutDate: reservation.checkOutDate.toISOString().split('T')[0],
       reservationDate: reservation.reservationDate.toISOString(),
@@ -90,9 +102,13 @@ export class ReservationService {
       paymentMethod: reservation.paymentMethod,
       paymentStatus: reservation.paymentStatus,
       bookingCode: reservation.bookingCode,
+      notes: reservation.notes,
+      actualCheckIn: reservation.actualCheckIn?.toISOString(),
+      actualCheckOut: reservation.actualCheckOut?.toISOString(),
       rooms: reservation.reservationRooms.map((rr) => ({
         roomId: rr.roomId,
         roomNumber: rr.room?.roomNumber || '',
+        branchName: rr.room?.branch?.name || '',
         pricePerNight: rr.pricePerNight,
       })),
       services: reservation.reservationServices.map((rs) => ({
@@ -141,6 +157,53 @@ export class ReservationService {
     const checkInDate = new Date(data.checkInDate);
     const checkOutDate = new Date(data.checkOutDate);
 
+    // Validate that all rooms are available for the requested date range
+    for (const room of data.rooms) {
+      const roomData = await prisma.room.findUnique({
+        where: { id: room.roomId },
+        include: {
+          reservationRooms: {
+            include: {
+              reservation: true,
+            },
+          },
+        },
+      });
+
+      if (!roomData) {
+        throw new Error(`Room ${room.roomId} not found`);
+      }
+
+      // Check if room has any overlapping active reservations
+      const hasOverlap = roomData.reservationRooms.some((rr) => {
+        const reservation = rr.reservation;
+        const resCheckIn = new Date(reservation.checkInDate);
+        const resCheckOut = new Date(reservation.checkOutDate);
+
+        // Exclude reservations that are already finished
+        const isFinished = 
+          reservation.status === 'CheckedOut' ||
+          reservation.status === 'Cancelled';
+
+        // Check if reservation overlaps with requested dates
+        const overlaps =
+          resCheckIn < checkOutDate &&
+          resCheckOut > checkInDate &&
+          !isFinished;
+
+        return overlaps;
+      });
+
+      if (hasOverlap) {
+        throw new Error(`Room ${roomData.roomNumber || room.roomId} is not available for the selected dates due to overlapping reservation`);
+      }
+
+      // Check if room status is available
+      if (roomData.status !== 0) {
+        throw new Error(`Room ${roomData.roomNumber || room.roomId} is not available (current status: ${roomData.status})`);
+      }
+    }
+
     // Calculate total cost
     const nights = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
     const roomCost = data.rooms.reduce((sum, room) => sum + room.pricePerNight * nights, 0);
@@ -188,10 +251,10 @@ export class ReservationService {
     });
 
     // Update room status based on reservation status
-    // Reserved/Confirmed/Completed -> Occupied (1)
+    // Reserved -> Occupied (1)
     // Pending/Cancelled -> Available (0)
     const reservationStatus = data.status || 'Reserved';
-    if (reservationStatus === 'Reserved' || reservationStatus === 'Confirmed' || reservationStatus === 'Completed') {
+    if (reservationStatus === 'Reserved') {
       await Promise.all(
         data.rooms.map((room) =>
           prisma.room.update({
@@ -258,6 +321,59 @@ export class ReservationService {
       unitPrice: rs.unitPrice,
     }));
 
+    // Validate that all rooms are available for the requested date range (excluding current reservation)
+    for (const room of rooms) {
+      const roomData = await prisma.room.findUnique({
+        where: { id: room.roomId },
+        include: {
+          reservationRooms: {
+            include: {
+              reservation: true,
+            },
+          },
+        },
+      });
+
+      if (!roomData) {
+        throw new Error(`Room ${room.roomId} not found`);
+      }
+
+      // Check if room has any overlapping active reservations (excluding current reservation)
+      const hasOverlap = roomData.reservationRooms.some((rr) => {
+        // Skip the current reservation being updated
+        if (rr.reservationId === id) {
+          return false;
+        }
+
+        const reservation = rr.reservation;
+        const resCheckIn = new Date(reservation.checkInDate);
+        const resCheckOut = new Date(reservation.checkOutDate);
+
+        // Exclude reservations that are already finished
+        const isFinished = 
+          reservation.status === 'CheckedOut' ||
+          reservation.status === 'Cancelled';
+
+        // Check if reservation overlaps with requested dates
+        const overlaps =
+          resCheckIn < checkOutDate &&
+          resCheckOut > checkInDate &&
+          !isFinished;
+
+        return overlaps;
+      });
+
+      if (hasOverlap) {
+        throw new Error(`Room ${roomData.roomNumber || room.roomId} is not available for the selected dates due to overlapping reservation`);
+      }
+
+      // Check if room status is available (unless it's already assigned to this reservation)
+      const isAssignedToThisReservation = existing.reservationRooms.some(rr => rr.roomId === room.roomId);
+      if (!isAssignedToThisReservation && roomData.status !== 0) {
+        throw new Error(`Room ${roomData.roomNumber || room.roomId} is not available (current status: ${roomData.status})`);
+      }
+    }
+
     const roomCost = rooms.reduce((sum, room) => sum + room.pricePerNight * nights, 0);
     const serviceCost = services.reduce((sum, service) => sum + service.unitPrice * service.quantity, 0);
     const totalCost = roomCost + serviceCost;
@@ -303,11 +419,11 @@ export class ReservationService {
     // Update room status if status changed
     if (data.status && data.status !== existing.status) {
       let roomStatus: number | null = null;
-      if (newStatus === 'Confirmed' || newStatus === 'Completed') {
+      if (newStatus === 'Reserved') {
         roomStatus = 1; // Occupied
       } else if (newStatus === 'Cancelled') {
         roomStatus = 0; // Available
-      } else if (newStatus === 'Pending' && (existing.status === 'Confirmed' || existing.status === 'Completed')) {
+      } else if (newStatus === 'Pending' && existing.status === 'Reserved') {
         roomStatus = 0; // Available
       }
 
@@ -410,12 +526,12 @@ export class ReservationService {
     });
 
     // Update room status based on reservation status
-    // Reserved/Confirmed/Completed -> Occupied (1)
+    // Reserved -> Occupied (1)
     // Cancelled/Pending -> Available (0)
     const oldStatus = existing.status;
     let roomStatus: number | null = null;
     
-    if (status === 'Reserved' || status === 'Confirmed' || status === 'Completed') {
+    if (status === 'Reserved') {
       roomStatus = 1; // Occupied
     } else if (status === 'Cancelled' || status === 'Pending') {
       roomStatus = 0; // Available
@@ -553,7 +669,11 @@ export class ReservationService {
         guest: true,
         reservationRooms: {
           include: {
-            room: true,
+            room: {
+              include: {
+                branch: true,
+              },
+            },
           },
         },
         reservationServices: {
@@ -633,6 +753,8 @@ export class ReservationService {
       id: updated.id,
       bookingCode: updated.bookingCode,
       guestId: updated.guestId,
+      guestName: `${updated.guest.firstName} ${updated.guest.lastName}`,
+      guestPhone: updated.guest.phone,
       checkInDate: updated.checkInDate.toISOString().split('T')[0],
       checkOutDate: updated.checkOutDate.toISOString().split('T')[0],
       reservationDate: updated.reservationDate.toISOString(),
@@ -647,10 +769,13 @@ export class ReservationService {
       notes: updated.notes,
       rooms: updated.reservationRooms.map((rr) => ({
         roomId: rr.roomId,
+        roomNumber: rr.room?.roomNumber || '',
+        branchName: rr.room?.branch?.name || '',
         pricePerNight: rr.pricePerNight,
       })),
       services: updated.reservationServices.map((rs) => ({
         serviceId: rs.serviceId,
+        serviceName: rs.service?.name || '',
         quantity: rs.quantity,
         unitPrice: rs.unitPrice,
         status: rs.status || 'Active',
@@ -873,6 +998,8 @@ export class ReservationService {
       status: reservation.status,
       totalCost: reservation.totalCost,
       deposit: reservation.deposit || 0,
+      paymentStatus: reservation.paymentStatus || 'Unpaid',
+      paymentMethod: reservation.paymentMethod,
       rooms: reservation.reservationRooms.map((rr) => ({
         roomId: rr.roomId,
         roomNumber: rr.room?.roomNumber || '',
